@@ -63,7 +63,7 @@ $ ls mnt
 
 Once you are done, make sure to unmount the disk file through:
 ```sh
-$ ./unmount.sh mnt
+$ ./umount.sh mnt
 ```
 
 To test your implementation, run the run-tests.sh from the root p6 folder.
