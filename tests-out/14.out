@@ -93,4 +93,7 @@ SUCCESS: created file mnt/file91
 SUCCESS: created file mnt/file92
 SUCCESS: created file mnt/file93
 SUCCESS: created file mnt/file94
-Expected to fail to create file because of running out of inodes: mnt/95
+Correctly received ENOSPC when trying to create file: mnt/95
+SUCCESS: read directory mnt
+SUCCESS: Correct inode count: 96
+SUCCESS: Correct data block count: 6

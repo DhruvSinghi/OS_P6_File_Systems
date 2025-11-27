@@ -256,11 +256,12 @@ struct wfs_inode *allocate_inode(void) {
     struct wfs_sb* sb = (struct wfs_sb*)mregion;
     uint32_t* inode_bitmap = (uint32_t*)((char*)mregion + sb->i_bitmap_ptr);
 
-    off_t inumber = allocate_block(inode_bitmap, sb->num_inodes);
+    off_t inumber = allocate_block(inode_bitmap, sb->num_inodes/32);
 
-
+    printf("New Inumber : %ld \n", inumber);
     if(inumber == -1)
     {
+
         wfs_error = -ENOSPC;
         return NULL;
     }
@@ -281,7 +282,7 @@ off_t allocate_data_block(void) {
     struct wfs_sb* sb = (struct wfs_sb*)mregion;
     uint32_t* data_block_bitmap = (uint32_t*)((char*)mregion + sb->d_bitmap_ptr);
 
-    off_t offset = allocate_block(data_block_bitmap, sb->num_inodes);
+    off_t offset = allocate_block(data_block_bitmap, sb->num_data_blocks/32);
     if(offset == -1)
     {
         return -ENOSPC;
@@ -315,6 +316,7 @@ void free_block(off_t blk_offset) {
 
 /* Return pointer to file offset; alloc if requested. Supports direct + single indirect. */
 char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
+    printf("Entered data offset function\n");
     //(void)inode; (void)offset; (void)alloc;
     /*
     - Translate a file byte offset into a location within the on-disk storage.
@@ -327,30 +329,36 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
     uint32_t* data_bitmap = (uint32_t*)((char*)mregion + sb->d_bitmap_ptr);
     off_t* data_blocks = (off_t*)((char*)mregion + sb->d_blocks_ptr);
 
-    //compute block and offset in the block for the file byte. 
+    //compute block and offset in the block for the file byte.
+    printf("Offset from data offset code: %ld\n", offset);
     off_t block_idx = offset / BLOCK_SIZE;
     off_t byte_idx_within_block = offset % BLOCK_SIZE;
+    printf("Block Index: %ld\n", block_idx);
 
     if(block_idx <= D_BLOCK) //Direct mapped block
     {
         //check if block is allocated
+        printf("Entered direct block code region\n");
         off_t block_offset;
         block_offset = inode->blocks[block_idx]; //block offset on disk
         if(block_offset != -1 && ((data_bitmap[block_offset/32] >> (block_offset%32)) & 0x1)) //is block allocated
         {
+            printf("Just returned data block at offset: %ld", block_offset);
             return ((char*)mregion + sb->d_blocks_ptr + BLOCK_SIZE*block_offset + byte_idx_within_block);
         }
         else if(alloc == 1) //block is not allocated and alloc is set to 1. 
         {
-            off_t new_block_offset = allocate_block(data_bitmap, sb->num_data_blocks);
+            off_t new_block_offset = allocate_block(data_bitmap, sb->num_data_blocks/32);
             if(new_block_offset == -1)
             {
                 //no free block found.
+                printf("Error case\n");
                 wfs_error = -ENOSPC;
                 return NULL;
             }
             else
             {
+                printf("Allocated new data block at offset: %ld", new_block_offset);
                 inode->blocks[block_idx] = new_block_offset;
                 //inode->size = inode->size + BLOCK_SIZE;
                 return ((char*)mregion + sb->d_blocks_ptr + BLOCK_SIZE*new_block_offset + byte_idx_within_block);
@@ -358,7 +366,8 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
         }
         else
         {
-            //need to check. 
+            //need to check.
+            printf("Error case\n"); 
             wfs_error = -ENOSPC;
             return NULL;
         }
@@ -377,7 +386,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
             }
             else if(alloc == 1)
             {
-                off_t new_block_offset = allocate_block(data_bitmap, sb->num_data_blocks);
+                off_t new_block_offset = allocate_block(data_bitmap, sb->num_data_blocks/32);
                 if(new_block_offset == -1)
                 {
                     //no free block found.
@@ -401,7 +410,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
         else if(alloc == 1) //indirect block is itself not allocated. 
         {
             printf("Creating the indirect block\n");
-            off_t indirect_block_offset = allocate_block(data_bitmap, sb->num_data_blocks);
+            off_t indirect_block_offset = allocate_block(data_bitmap, sb->num_data_blocks/32);
             if(indirect_block_offset == -1)
             {
                 wfs_error = -ENOSPC;
@@ -411,7 +420,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
             memset((char*)mregion + sb->d_blocks_ptr + indirect_block_offset*BLOCK_SIZE, 0xFF, BLOCK_SIZE);
             printf("Creating the indirect block at offset : %ld\n", indirect_block_offset);
 
-            off_t new_direct_block_offset = allocate_block(data_bitmap, sb->num_data_blocks);
+            off_t new_direct_block_offset = allocate_block(data_bitmap, sb->num_data_blocks/32);
             if(new_direct_block_offset == -1)
             {
                 wfs_error = -ENOSPC;
@@ -425,6 +434,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
         else
         {
             //need to check. 
+            printf("Error case 3\n");
             wfs_error = -ENOSPC;
             return NULL;
         }
@@ -432,6 +442,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
     else
     {
         //capacity limits
+        printf("Error case 4\n");
         wfs_error = -ENOSPC;
         return NULL;
     }
@@ -493,7 +504,7 @@ int add_dentry(struct wfs_inode* parent, int num, char* name)
         if(block_offset == -1) //found unallocated block
         {
             //printf("Yes that is the one being called\n");
-            off_t allocated_blk_offset = allocate_block(data_bitmap, sb->num_data_blocks);
+            off_t allocated_blk_offset = allocate_block(data_bitmap, sb->num_data_blocks/32);
             if(allocated_blk_offset == -1)
             {
                 return -ENOSPC;
@@ -548,7 +559,7 @@ int wfs_getattr(const char *path, struct stat *st)
 {
     /* TODO */
     //return -ENOSYS;
-    //printf("Called getattr \n");
+    printf("Called getattr \n");
     struct wfs_inode* inode;
     char* copy = strdup(path);
     int rv = get_inode_from_path(copy, &inode);
@@ -564,38 +575,38 @@ int wfs_getattr(const char *path, struct stat *st)
             st->st_mode |= S_IFDIR;
         else
             st->st_mode |= S_IFREG;
-        //printf("Get attribute returned 0 \n");
+        printf("Get attribute returned 0 \n");
         return 0;
     }
-    //printf("Get attribute returned someting else \n");
+    printf("Get attribute returned someting else \n");
     return rv;
 
 }
 int wfs_mknod(const char *path, mode_t mode, dev_t dev)
 {
-    //printf("Entering mknod");
+    printf("Entering mknod");
     //(void)dev; /* TODO */
     //return -ENOSYS;
     int len = strlen(path);
     char* file_name = strrchr(path, '/');
     int len1 = strlen(file_name);
     file_name = strtok(file_name, "/");
-    //printf("File name: %s",file_name);
+    printf("File name: %s",file_name);
 
     size_t parent_len = len - len1;
     char* parent_path_name = malloc(parent_len + 1);
     strncpy(parent_path_name, path, parent_len);
     parent_path_name[parent_len] = '\0';
-    //printf("Parent path: %s",parent_path_name);
+    printf("Parent path: %s",parent_path_name);
 
     struct wfs_inode* parent_inode;
     int rv = get_inode_from_path(parent_path_name, &parent_inode);
-    //printf("Got the parent inode");
+    printf("Got the parent inode");
 
     if(rv == 0)
     {
         struct wfs_inode* file_inode = allocate_inode();
-        //printf("Returned from allocate inode");
+        printf("Returned from allocate inode");
         if(file_inode == NULL)
         {
             return -ENOSPC;
@@ -612,7 +623,7 @@ int wfs_mknod(const char *path, mode_t mode, dev_t dev)
 int wfs_mkdir(const char *path, mode_t mode)
 { 
     /* TODO */
-    //printf("Entering mkdir \n");
+    printf("Entering mkdir \n");
     //(void)dev; /* TODO */
     //return -ENOSYS;
     int len = strlen(path);
@@ -642,7 +653,7 @@ int wfs_mkdir(const char *path, mode_t mode)
         //printf("Returned from allocate inode \n");
         if(dir_inode == NULL)
         {
-            return -ENOSPC;
+            return ENOSPC;
         }
         else
         {
@@ -742,6 +753,7 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
     
 
     //start of read that does not start at block boundary
+    printf("Offset is wfs_write: %ld\n", off);
     off_t start_offset = off;
     size_t start_len = MIN(len, BLOCK_SIZE - off % BLOCK_SIZE);
 
@@ -759,6 +771,10 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
         {
             //printf("Entering write if condition 1 \n");
             char* start_d_off = data_offset(file, start_offset, 1);
+            if(start_d_off == NULL)
+            {
+                return -ENOSPC;
+            }
             printf("offset: %p\n", start_d_off);
             memcpy(start_d_off, buf, start_len);
             //printf("%s\n", buf);
@@ -771,6 +787,10 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
             for(int i = 0; i < num_con_blocks; i++)
             {
                 char* d_off = data_offset(file, start_offset + start_len + i*BLOCK_SIZE, 1);
+                if(d_off == NULL)
+                {
+                    return -ENOSPC;
+                }
                 printf("block size offset: %p\n", d_off);
                 memcpy(d_off, buf + start_len + i*BLOCK_SIZE , BLOCK_SIZE);
             }
@@ -780,13 +800,20 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
         {
             //printf("Entering write if condition 3 \n");
             char*d_off = data_offset(file, start_offset + start_len + num_con_blocks * BLOCK_SIZE, 1);
+            if(d_off == NULL)
+            {
+                return -ENOSPC;
+            }
             printf("last offset: %p\n", d_off);
             memcpy(d_off, buf + start_len + num_con_blocks * BLOCK_SIZE, rem_len);
         }
-        file->size = file->size + len;
+        
+        // Update file size correctly
+        off_t end_offset = off + len;
+        if (file->size < end_offset) {
+            file->size = end_offset;
+        }
 
-        
-        
         return len;
     }
     
