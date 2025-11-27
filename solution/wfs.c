@@ -325,7 +325,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
     */
     struct wfs_sb* sb = (struct wfs_sb*)mregion;
     uint32_t* data_bitmap = (uint32_t*)((char*)mregion + sb->d_bitmap_ptr);
-    uint32_t* data_blocks = (uint32_t*)((char*)mregion + sb->d_blocks_ptr);
+    off_t* data_blocks = (off_t*)((char*)mregion + sb->d_blocks_ptr);
 
     //compute block and offset in the block for the file byte. 
     off_t block_idx = offset / BLOCK_SIZE;
@@ -364,13 +364,13 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
         }
 
     }
-    else if(BLOCK_SIZE/4 + D_BLOCK >= block_idx && block_idx > D_BLOCK)
+    else if(((BLOCK_SIZE/8 + D_BLOCK) >= block_idx) && (block_idx > D_BLOCK))
     {
         off_t ind_block_offset = inode->blocks[IND_BLOCK];
         if(ind_block_offset != -1 && ((data_bitmap[ind_block_offset/32] >> (ind_block_offset%32)) & 0x1)) //is indirect block allocated
         {
             //find the actual data block
-            off_t actual_block_offset = data_blocks[(BLOCK_SIZE/4)*ind_block_offset + block_idx - D_BLOCK];
+            off_t actual_block_offset = data_blocks[(BLOCK_SIZE/8)*ind_block_offset + block_idx - D_BLOCK - 1];
             if(actual_block_offset != -1 && ((data_bitmap[actual_block_offset/32] >> (actual_block_offset%32)) & 0x1)) //check if reached direct block is allocated
             {
                 return ((char*)mregion + sb->d_blocks_ptr + BLOCK_SIZE*actual_block_offset + byte_idx_within_block);
@@ -387,7 +387,8 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
                 else
                 {
                     //inode->size = inode->size + BLOCK_SIZE;
-                    data_blocks[(BLOCK_SIZE/4)*ind_block_offset + block_idx - D_BLOCK] = new_block_offset;
+                    printf("Creating indirect-direct block at offset: %ld\n", new_block_offset);
+                    data_blocks[(BLOCK_SIZE/8)*ind_block_offset + block_idx - D_BLOCK - 1] = new_block_offset;
                     return ((char*)mregion + sb->d_blocks_ptr + BLOCK_SIZE*new_block_offset + byte_idx_within_block);
                 }
             }
@@ -399,6 +400,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
         }
         else if(alloc == 1) //indirect block is itself not allocated. 
         {
+            printf("Creating the indirect block\n");
             off_t indirect_block_offset = allocate_block(data_bitmap, sb->num_data_blocks);
             if(indirect_block_offset == -1)
             {
@@ -406,6 +408,8 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
                 return NULL;
             }
             inode->blocks[IND_BLOCK] = indirect_block_offset;
+            memset((char*)mregion + sb->d_blocks_ptr + indirect_block_offset*BLOCK_SIZE, 0xFF, BLOCK_SIZE);
+            printf("Creating the indirect block at offset : %ld\n", indirect_block_offset);
 
             off_t new_direct_block_offset = allocate_block(data_bitmap, sb->num_data_blocks);
             if(new_direct_block_offset == -1)
@@ -413,9 +417,9 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
                 wfs_error = -ENOSPC;
                 return NULL;
             }
-            data_blocks[(BLOCK_SIZE/4)*indirect_block_offset + block_idx - D_BLOCK] = new_direct_block_offset;
-
-            inode->size = inode->size + BLOCK_SIZE;
+            data_blocks[(BLOCK_SIZE/8)*indirect_block_offset + block_idx - D_BLOCK - 1] = new_direct_block_offset;
+            printf("Creating the first direct block at offset: %ld\n",new_direct_block_offset);
+            //inode->size = inode->size + BLOCK_SIZE;
             return (char*)mregion + sb->d_blocks_ptr + new_direct_block_offset*BLOCK_SIZE + byte_idx_within_block;
         }
         else
@@ -694,7 +698,7 @@ int wfs_read(const char *path, char *buf, size_t len, off_t off, struct fuse_fil
         if(start_len)
         {
             char* start_d_off = data_offset(file, start_offset, 0);
-            printf("first offset: %p", start_d_off);
+            printf("first offset: %p\n", start_d_off);
             memcpy(buf, start_d_off, start_len);
         }
 
@@ -703,7 +707,7 @@ int wfs_read(const char *path, char *buf, size_t len, off_t off, struct fuse_fil
             for(int i = 0; i < num_con_blocks; i++)
             {
                 char* d_off = data_offset(file, start_offset + start_len + i*BLOCK_SIZE, 0);
-                printf("block size offset: %p", d_off);
+                printf("block size offset: %p\n", d_off);
                 memcpy(buf + start_len + i*BLOCK_SIZE ,d_off, BLOCK_SIZE);
             }
         }
@@ -711,8 +715,8 @@ int wfs_read(const char *path, char *buf, size_t len, off_t off, struct fuse_fil
         if(rem_len)
         {
             char*d_off = data_offset(file, start_offset + start_len + num_con_blocks * BLOCK_SIZE, 0);
-            printf("last offset: %p", d_off);
-            memcpy(buf + start_offset + start_len + num_con_blocks * BLOCK_SIZE,d_off,rem_len);
+            printf("last offset: %p\n", d_off);
+            memcpy(buf + start_len + num_con_blocks * BLOCK_SIZE,d_off,rem_len);
         }
         //printf("%s\n", buf);
         return len;
@@ -755,7 +759,7 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
         {
             //printf("Entering write if condition 1 \n");
             char* start_d_off = data_offset(file, start_offset, 1);
-            fprintf(stderr, "offset: %p", start_d_off);
+            printf("offset: %p\n", start_d_off);
             memcpy(start_d_off, buf, start_len);
             //printf("%s\n", buf);
             //printf("in mem: %s\n", start_d_off);
@@ -767,7 +771,7 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
             for(int i = 0; i < num_con_blocks; i++)
             {
                 char* d_off = data_offset(file, start_offset + start_len + i*BLOCK_SIZE, 1);
-                fprintf(stderr, "block size offset: %p", d_off);
+                printf("block size offset: %p\n", d_off);
                 memcpy(d_off, buf + start_len + i*BLOCK_SIZE , BLOCK_SIZE);
             }
         }
@@ -776,8 +780,8 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
         {
             //printf("Entering write if condition 3 \n");
             char*d_off = data_offset(file, start_offset + start_len + num_con_blocks * BLOCK_SIZE, 1);
-            printf("last offset: %p", d_off);
-            memcpy(d_off, buf + start_offset + start_len + num_con_blocks * BLOCK_SIZE, rem_len);
+            printf("last offset: %p\n", d_off);
+            memcpy(d_off, buf + start_len + num_con_blocks * BLOCK_SIZE, rem_len);
         }
         file->size = file->size + len;
 

@@ -1,0 +1,11 @@
+SUCCESS: created file mnt/file.txt
+SUCCESS: wrote 2048 bytes to mnt/file.txt
+SUCCESS: closed file
+SUCCESS: opened mnt/file.txt for reading
+SUCCESS: read 2048 bytes from mnt/file.txt
+SUCCESS: closed file
+SUCCESS: opened mnt/file.txt for writing
+SUCCESS: wrote 512 bytes to mnt/file.txt
+SUCCESS: closed file
+SUCCESS: opened mnt/file.txt for reading
+Wrong number of bytes read from file: mnt/file.txt. Expected 2048 bytes, read -1 bytes

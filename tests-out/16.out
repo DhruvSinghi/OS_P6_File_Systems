@@ -1,0 +1,2 @@
+SUCCESS: created file mnt/file0
+Unable to write to file: mnt/file0. Expected to write 15872 bytes, have written 8192 bytes
