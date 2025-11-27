@@ -65,6 +65,10 @@ int wfs_mkfs(char* path, int inodes, int blocks) {
     inode.size = 0;
     inode.nlinks = 1;
     //TODO Initialize additional inode fields
+    inode.mtim = 0;
+    inode.ctim = 0;
+    inode.atim = 0;
+    inode.color = WFS_COLOR_NONE;
 
     // set bitmap
     uint32_t bit = 0x1;

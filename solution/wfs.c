@@ -361,6 +361,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
                 printf("Allocated new data block at offset: %ld", new_block_offset);
                 inode->blocks[block_idx] = new_block_offset;
                 //inode->size = inode->size + BLOCK_SIZE;
+                inode->mtim = time(NULL);
                 return ((char*)mregion + sb->d_blocks_ptr + BLOCK_SIZE*new_block_offset + byte_idx_within_block);
             }
         }
@@ -398,6 +399,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
                     //inode->size = inode->size + BLOCK_SIZE;
                     printf("Creating indirect-direct block at offset: %ld\n", new_block_offset);
                     data_blocks[(BLOCK_SIZE/8)*ind_block_offset + block_idx - D_BLOCK - 1] = new_block_offset;
+                    inode->mtim = time(NULL);
                     return ((char*)mregion + sb->d_blocks_ptr + BLOCK_SIZE*new_block_offset + byte_idx_within_block);
                 }
             }
@@ -429,6 +431,7 @@ char *data_offset(struct wfs_inode *inode, off_t offset, int alloc) {
             data_blocks[(BLOCK_SIZE/8)*indirect_block_offset + block_idx - D_BLOCK - 1] = new_direct_block_offset;
             printf("Creating the first direct block at offset: %ld\n",new_direct_block_offset);
             //inode->size = inode->size + BLOCK_SIZE;
+            inode->mtim = time(NULL);
             return (char*)mregion + sb->d_blocks_ptr + new_direct_block_offset*BLOCK_SIZE + byte_idx_within_block;
         }
         else
@@ -458,7 +461,11 @@ void fillin_inode(struct wfs_inode* inode, mode_t mode)
     inode->nlinks = 1;
     memset(inode->blocks, 0xFF , sizeof(inode->blocks));
     /* TODO PART 3: Initialize time fields to now. */
+    inode->atim = time(NULL);
+    inode->ctim = time(NULL);
+    inode->mtim = time(NULL);
     /* TODO PART 4: Initialize color = none. */
+    inode->color = WFS_COLOR_NONE;
 }
 
 int add_dentry(struct wfs_inode* parent, int num, char* name)
@@ -485,11 +492,13 @@ int add_dentry(struct wfs_inode* parent, int num, char* name)
             {
                 struct wfs_dentry entry = dir_block[j];
                 //printf("In Inner for loop block offset: %ld, entry_num: %d, entry_name: %s\n", block_offset, entry.num, entry.name);
-                if(entry.num == 0 && (strcmp("..",entry.name) != 0))
+                if(entry.num == 0)
                 {
                     //printf("Added entry in parent inode: %d for child : %s, inumber: %d \n", parent->num, name, num);
                     dir_block[j].num = num;
                     strcpy(dir_block[j].name, name);
+                    //parent->mtim = time(NULL);
+                    parent->ctim = time(NULL);
                     return 0;
                 }
             }
@@ -515,6 +524,8 @@ int add_dentry(struct wfs_inode* parent, int num, char* name)
             struct wfs_dentry* new_dir_block = (struct wfs_dentry*)((char*)mregion + sb->d_blocks_ptr + allocated_blk_offset*BLOCK_SIZE);
             new_dir_block[0].num = num;
             strcpy(new_dir_block[0].name, name);
+            parent->mtim = time(NULL);
+            parent->ctim = time(NULL);
             return 0;
         }
     }
@@ -532,6 +543,7 @@ int remove_dentry(struct wfs_inode *dir, int inum)
 
     struct wfs_sb* sb = (struct wfs_sb*)mregion;
     uint32_t* data_bitmap = (uint32_t*)((char*)mregion + sb->d_bitmap_ptr);
+    int rv = -ENOENT;
 
     for(int i = 0; i <= D_BLOCK; i++)
     {
@@ -544,13 +556,38 @@ int remove_dentry(struct wfs_inode *dir, int inum)
                 if(dir_entries[j].num == inum)
                 {
                     dir_entries[j].num = 0;
-                    return 0;
+                    dir->ctim = time(NULL);
+                    rv = 0;
                 }
             }
         }
     }
     //TODO: Once all the entries in a block are gone -> free the block -> ask
-    return -ENOENT;
+
+    // for(int i = 0; i <= D_BLOCK; i++)
+    // {
+    //     off_t blk_offset = dir->blocks[i];
+    //     int no_valid_entries_found = 1;
+    //     if(blk_offset != -1 && ((data_bitmap[blk_offset/32] >> (blk_offset%32)) & 0x1)) //check if block exists
+    //     {
+    //         struct wfs_dentry* dir_entries = (struct wfs_dentry *)((char*)mregion + sb->d_blocks_ptr + blk_offset*BLOCK_SIZE);
+            
+    //         for(int j = 0; j < 16; j++)
+    //         {
+    //             if(dir_entries[j].num != 0)
+    //             {
+    //                 no_valid_entries_found = 0;
+    //             }
+    //         }
+    //     }
+    //     if(no_valid_entries_found)
+    //     {
+    //         free_block(blk_offset);
+    //         dir->mtim = time(NULL);
+    //         dir->ctim = time(NULL);
+    //     }
+    // }
+    return rv;
 
 }
 
@@ -599,6 +636,9 @@ int wfs_getattr(const char *path, struct stat *st)
         else
             st->st_mode |= S_IFREG;
         printf("Get attribute returned 0 \n");
+        st->st_atime = inode->atim;
+        st->st_ctime = inode->ctim;
+        st->st_mtime = inode->mtim;
         return 0;
     }
     printf("Get attribute returned someting else \n");
@@ -753,6 +793,7 @@ int wfs_read(const char *path, char *buf, size_t len, off_t off, struct fuse_fil
             memcpy(buf + start_len + num_con_blocks * BLOCK_SIZE,d_off,rem_len);
         }
         //printf("%s\n", buf);
+        file->atim = time(NULL);
         return len;
     }
     
@@ -836,7 +877,7 @@ int wfs_write(const char *path, const char *buf, size_t len, off_t off, struct f
         if (file->size < end_offset) {
             file->size = end_offset;
         }
-
+        file->ctim = time(NULL);
         return len;
     }
     
@@ -874,6 +915,7 @@ int wfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, off_t off, 
                 }
             }
         }
+        dir->atim = time(NULL);
     }
 
     return rv;
@@ -935,7 +977,8 @@ int wfs_unlink(const char *path)
         }
 
         free_inode(inode_to_del);
-    
+        inode_to_del->ctim = time(NULL);
+
     }
 
     return rv;
@@ -947,7 +990,7 @@ int wfs_rmdir(const char *path)
     /* TODO */
     struct wfs_sb* sb = (struct wfs_sb*)(mregion);
     uint32_t* data_bitmap = (uint32_t*)((char*)mregion + sb->d_bitmap_ptr);
-    
+
     struct wfs_inode* inode_to_del;
     char* copy = strdup(path);
     int rv = get_inode_from_path(copy, &inode_to_del);
@@ -984,6 +1027,7 @@ int wfs_rmdir(const char *path)
         }
 
         free_inode(inode_to_del);
+        inode_to_del->ctim = time(NULL);
 
     }
     return rv;
@@ -1009,14 +1053,14 @@ int wfs_statfs(const char *path, struct statvfs *st)
         st->f_frsize     = 512;
         st->f_blocks     = sb->num_data_blocks;
         st->f_bfree      = get_freecount(d_bitmap, sb->num_data_blocks);
-        // st->f_bavail     = st->f_bfree;
+        st->f_bavail     = st->f_bfree;
         st->f_files      = sb->num_inodes;
         st->f_ffree      = get_freecount(i_bitmap, sb->num_inodes);
-        // st->f_favail     = 0;
+        st->f_favail     = st->f_ffree;
         // st->f_fsid      = 0;
         // st->f_flag      = 0;
         // st->f_namemax   = 0;
-        // st->__f_spare  
+        // st->__f_spare   = 0;
     }
 
     return rv;
@@ -1029,12 +1073,25 @@ Mtime/Ctime: upon content/metadata change */
 /* TODO PART 4: xattr user.color + colored names when process name == "ls" */
 int wfs_setxattr(const char *path, const char *name, const char *value, size_t size, int flags)
 {
-    (void)path;
-    (void)name;
-    (void)value;
-    (void)size;
-    (void)flags;
-    return -ENOSYS;
+    // (void)path;
+    // (void)name;
+    // (void)value;
+    // (void)size;
+    // (void)flags;
+    // return -ENOSYS;
+
+    struct wfs_inode* file;
+    char* copy = strdup(path);
+    int rv = get_inode_from_path(copy, &file);
+
+    if(rv == 0)
+    {
+        wfs_color_t color_code; 
+        parse_color_name(value, &color_code);
+        file->color = color_code;
+    }
+
+    return rv;
 }
 int wfs_getxattr(const char *path, const char *name, char *value, size_t size)
 {

@@ -59,6 +59,14 @@ struct wfs_inode {
     off_t   size;     /* Total size, in bytes */
     int     nlinks;   /* Number of links */
     off_t blocks[N_BLOCKS];
+    
+    //color
+    wfs_color_t color;
+
+    //Time fields
+    time_t atim;
+    time_t mtim;
+    time_t ctim;
 };
 
 // Directory entry

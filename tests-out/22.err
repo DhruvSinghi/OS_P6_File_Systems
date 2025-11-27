@@ -1,1 +1,1 @@
-setxattr blue: Operation not supported
+getxattr after set: Operation not supported
