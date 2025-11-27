@@ -554,6 +554,29 @@ int remove_dentry(struct wfs_inode *dir, int inum)
 
 }
 
+int get_freecount(uint32_t* bitmap, size_t num_entries){
+    int len = num_entries/32;
+    int off = num_entries%32;
+    int free_entries = 0;
+    int inner_loop = 32;
+
+    for(int i=0; i<len; i++){
+        uint32_t bm_region = bitmap[i];
+        if(bm_region == 0xFFFFFFFF){
+            continue;
+        }
+
+        if(i == len-1)  inner_loop = off;
+        for(int k=0; k<inner_loop; k++){
+            if((bm_region>>k & 0x1) == 0){
+                free_entries++;
+            }
+        }
+    }
+
+    return free_entries;
+}
+
 /* --------------------------- FUSE Operations ------------------------------ */
 int wfs_getattr(const char *path, struct stat *st)
 {
@@ -929,8 +952,32 @@ int wfs_rmdir(const char *path)
 int wfs_statfs(const char *path, struct statvfs *st)
 {
     //printf("Statfs called \n");
-    (void)path; /* TODO */
-    return -ENOSYS;
+    // (void)path; /* TODO */
+
+    struct wfs_inode* inode;
+    char* copy = strdup(path);
+    int rv = get_inode_from_path(copy, &inode);
+
+    struct wfs_sb* sb   = (struct wfs_sb*)(mregion);
+    uint32_t* i_bitmap  = (uint32_t*)((char*)mregion + sb->i_bitmap_ptr);
+    uint32_t* d_bitmap  = (uint32_t*)((char*)mregion + sb->d_bitmap_ptr);
+
+    if(rv == 0){
+        st->f_bsize      = 512;
+        st->f_frsize     = 512;
+        st->f_blocks     = sb->num_data_blocks;
+        st->f_bfree      = get_freecount(d_bitmap, sb->num_data_blocks);
+        // st->f_bavail     = st->f_bfree;
+        st->f_files      = sb->num_inodes;
+        st->f_ffree      = get_freecount(i_bitmap, sb->num_inodes);
+        // st->f_favail     = 0;
+        // st->f_fsid      = 0;
+        // st->f_flag      = 0;
+        // st->f_namemax   = 0;
+        // st->__f_spare  
+    }
+
+    return rv;
 }
 
 /* TODO PART 3: ensure time updates in read/write/readdir/add/remove operations
