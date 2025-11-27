@@ -262,4 +262,6 @@ SUCCESS: removed file mnt/subdir/file62
 SUCCESS: removed file mnt/subdir/file63
 Checking directory
 SUCCESS: read directory mnt/subdir
-Unable to remove directory: mnt/subdir
+SUCCESS: removed directory mnt/subdir
+SUCCESS: Correct inode count: 2
+SUCCESS: Correct data block count: 1

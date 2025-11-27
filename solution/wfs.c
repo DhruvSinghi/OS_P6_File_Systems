@@ -943,9 +943,51 @@ int wfs_unlink(const char *path)
 }
 int wfs_rmdir(const char *path)
 { 
-    //printf("Rm Directory called \n");
+    printf("Rm Directory called \n");
     /* TODO */
-    return -ENOSYS;
+    struct wfs_sb* sb = (struct wfs_sb*)(mregion);
+    uint32_t* data_bitmap = (uint32_t*)((char*)mregion + sb->d_bitmap_ptr);
+    
+    struct wfs_inode* inode_to_del;
+    char* copy = strdup(path);
+    int rv = get_inode_from_path(copy, &inode_to_del);
+
+    if(rv == 0)
+    {
+        int inum = inode_to_del->num;
+
+        //get parent path name -> use it to get parent inode
+        int len = strlen(path);
+        char* file_name = strrchr(path, '/');
+        int len1 = strlen(file_name);
+
+        size_t parent_len = len - len1;
+        char* parent_path_name = malloc(parent_len + 1);
+        strncpy(parent_path_name, path, parent_len);
+        parent_path_name[parent_len] = '\0';
+
+        struct wfs_inode* parent_inode; 
+        get_inode_from_path(parent_path_name, &parent_inode);
+
+
+        remove_dentry(parent_inode, inum);
+
+        
+        off_t block_offset;
+        for(int i = 0; i <= D_BLOCK; i++)
+        {
+            block_offset = inode_to_del->blocks[i];
+            if(block_offset != -1 && ((data_bitmap[block_offset/32] >> (block_offset%32)) & 0x1))
+            {
+                free_block(block_offset);
+            }
+        }
+
+        free_inode(inode_to_del);
+
+    }
+    return rv;
+    //return -ENOSYS;
 }
 
 /* TODO PART 2: statfs implementation */
