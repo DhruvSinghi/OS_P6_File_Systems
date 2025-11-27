@@ -58,6 +58,7 @@ int wfs_mkfs(char* path, int inodes, int blocks) {
     
     struct wfs_inode inode;
     memset(&inode, 0, sizeof(struct wfs_inode));
+    memset(&inode.blocks, 0xFF, sizeof(inode.blocks));
     inode.mode = S_IFDIR | S_IRUSR | S_IWUSR | S_IXUSR;
     inode.uid = getuid();
     inode.gid = getgid();

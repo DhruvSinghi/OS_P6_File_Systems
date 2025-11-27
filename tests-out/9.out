@@ -1,0 +1,5 @@
+SUCCESS: created file mnt/large.txt
+SUCCESS: wrote 4608 bytes to mnt/large.txt
+SUCCESS: closed file
+SUCCESS: opened mnt/large.txt for reading
+Wrong number of bytes read from file: mnt/large.txt. Expected 4608 bytes, read -1 bytes
