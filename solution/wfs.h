@@ -58,8 +58,7 @@ struct wfs_inode {
     gid_t   gid;      /* Group ID of owner */
     off_t   size;     /* Total size, in bytes */
     int     nlinks;   /* Number of links */
-    off_t blocks[N_BLOCKS];
-    
+
     //color
     wfs_color_t color;
 
@@ -67,6 +66,8 @@ struct wfs_inode {
     time_t atim;
     time_t mtim;
     time_t ctim;
+    
+    off_t blocks[N_BLOCKS];
 };
 
 // Directory entry

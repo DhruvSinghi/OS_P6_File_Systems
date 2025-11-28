@@ -1,0 +1,7 @@
+SUCCESS: opened mnt/file0 for reading
+SUCCESS: read 7 bytes from mnt/file0
+SUCCESS: closed file
+SUCCESS: opened mnt/file1 for reading
+SUCCESS: read 7 bytes from mnt/file1
+SUCCESS: closed file
+Unable to open file: mnt/dir0/file00

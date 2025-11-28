@@ -95,7 +95,61 @@ static inline const wfs_color_info* wfs_color_from_code(uint8_t code) {
 void strip_ansi_codes(const char *in, char *out, size_t out_len)
 {
     /*TODO*/
+
+    wfs_color_t color = 1;
+    int no_match = 1;
+    while(color <= 11)
+    {
+        printf("Input string: %s\n", in);
+        const wfs_color_info* info = wfs_color_from_code(color);
+        char* start = strstr(in, info->ansi);
+        //printf("Info ansi: %s\n", info->ansi);
+        printf("Start: %p \n",start );
+        if(start != NULL)
+        {
+            printf("Entered if condition \n");
+            start = start + strlen(info->ansi);
+
+            char*end = strstr(in, "\033[0m");
+
+            out_len = end - start;
+
+            memcpy(out, start, out_len);
+            out[out_len] = '\0';
+            no_match = 0;
+            break;
+        }
+
+        color++;
+    }
+    if(no_match)
+    {
+        printf("Entered the no-match if codition\n"); 
+        strcpy(out, in);
+    }
+    printf("output string: %s", out);
 }
+
+void add_ansi_codes(const char *in, char *out, int inum, int size)
+{
+    printf("Entered add_ansi_codes for in:%s and inum:%d \n", in, inum);
+    struct wfs_inode * inode = retrieve_inode(inum);
+    wfs_color_t color = inode->color;
+    if(inode->color != WFS_COLOR_NONE){
+        const wfs_color_info* info = wfs_color_from_code((uint8_t)color);
+
+        strcpy(out, "");
+        strcat(out, info->ansi);
+        strcat(out, in);
+        strcat(out, "\033[0m\0");
+    }
+    else
+    {
+        strcpy(out, in);
+    }
+    printf("Generated output string: %s\n", out);
+}
+
 
 int get_inode_from_path_rec(char ** argv, int argc, int indx, struct wfs_inode** inode)
 {
@@ -114,16 +168,16 @@ int get_inode_from_path_rec(char ** argv, int argc, int indx, struct wfs_inode**
     {
         for(int i = 0; i <= D_BLOCK; i++)
         {
-            //printf("inumber: %d\n",(*inode)->num);
-            //printf("token : %s\n", argv[indx]);
+            printf("inumber: %d\n",(*inode)->num);
+            printf("token : %s\n", argv[indx]);
             off_t dir_block = (*inode)->blocks[i];
             //printf("Dir block: %ld\n", dir_block);
             //printf("I do come here 2\n");
             off_t dir_block_reg = dir_block/32;
             //TODO: Add region checks.
-            //printf("data blk reg: %ld \n", dir_block_reg);
+            printf("data blk reg: %ld \n", dir_block_reg);
             if(dir_block != -1 && ((data_bitmap[dir_block_reg] >> (dir_block%32)) & 0x1)){ //check if block is in use
-                //printf("I do come here !!!!!!!!!!!!!\n");
+                printf("I do come here !!!!!!!!!!!!!\n");
                 struct wfs_dentry* entries = (struct wfs_dentry*)((char*)mregion + sb->d_blocks_ptr + dir_block*BLOCK_SIZE);
                 for(int j = 0; j < 16; j++){
                     struct wfs_dentry entry = entries[j];
@@ -131,8 +185,8 @@ int get_inode_from_path_rec(char ** argv, int argc, int indx, struct wfs_inode**
                     {
                         continue;
                     }
-                    //printf("I do come here alsoooooooooo !!!!!!!!!!!!!\n");
-                    //printf("%s\n", entry.name);
+                    printf("I do come here alsoooooooooo !!!!!!!!!!!!!\n");
+                    printf("%s\n", entry.name);
                     if(strcmp(entry.name, argv[indx]) == 0)
                     {
                         if(indx + 1 < argc)
@@ -162,7 +216,7 @@ int get_inode_from_path(char *path, struct wfs_inode **inode)
      * on missing component return -ENOENT, otherwise set *inode to the final inode and return 0. */
 
     //(void)path; (void)inode;
-    //printf("Entering get inode from path for %s, \n",path);
+    printf("Entering get inode from path for %s, \n",path);
 
     //create duplicate to avoid mutation etc.
     char* copy1 = strdup(path);
@@ -182,9 +236,12 @@ int get_inode_from_path(char *path, struct wfs_inode **inode)
     
     char** argv = (char**)malloc(argc * sizeof(char*));
     char* token2 = strtok(copy2, "/");
+
     for(int i = 0; i < argc; i++)
     {
-        argv[i] = strdup(token2);
+        char stripped_token[29];
+        strip_ansi_codes(token2, stripped_token, 29);
+        argv[i] = strdup(stripped_token);
         token2 = strtok(NULL, "/");
     }
 
@@ -194,7 +251,7 @@ int get_inode_from_path(char *path, struct wfs_inode **inode)
     free(copy1);
     free(copy2);
     
-    //printf("Get inode from path ran and returned: %d\n", rv);
+    printf("Get inode from path ran and returned: %d\n", rv);
     return rv;
 }
 void free_bitmap(uint32_t position, uint32_t* bitmap) {
@@ -908,9 +965,30 @@ int wfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, off_t off, 
                     struct wfs_dentry entry = dentries[j];
                     if(entry.num != 0)
                     {
-                        if(filler(buf, entry.name, NULL, 0))
-                        // if(filler(buf, entry.name, NULL, off + j + 1))
-                             break;
+                        pid_t pid = fuse_get_context()->pid;
+                        char path[30];
+                        char command[30];
+                        snprintf(path, 30, "/proc/%d/comm", pid);
+                        FILE *fp = fopen(path, "r");
+                        if(fp)
+                        {
+                            printf("Found the file for pid: %d\n",pid);
+                            if(fgets(command, 30, fp) != NULL)
+                            {
+                                printf("Read the line: %s",command);
+                                if(strcmp(command, "ls\n") == 0)
+                                {
+                                    char out[50];
+                                    add_ansi_codes(entry.name, out, entry.num , 50);
+                                    filler(buf, out , NULL, 0);
+                                }
+                                else
+                                {
+                                    printf("Entered the else condition\n");
+                                    filler(buf, entry.name, NULL, 0);
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -919,7 +997,6 @@ int wfs_readdir(const char *path, void *buf, fuse_fill_dir_t filler, off_t off, 
     }
 
     return rv;
-
 
 }
 int wfs_unlink(const char *path)
@@ -1080,32 +1157,75 @@ int wfs_setxattr(const char *path, const char *name, const char *value, size_t s
     // (void)flags;
     // return -ENOSYS;
 
+    printf("Inside setxattr\n");
     struct wfs_inode* file;
     char* copy = strdup(path);
     int rv = get_inode_from_path(copy, &file);
 
     if(rv == 0)
     {
-        wfs_color_t color_code; 
+        uint8_t color_code; 
         parse_color_name(value, &color_code);
-        file->color = color_code;
+        file->color = (wfs_color_t)color_code;
+        printf("color code: %u\n", color_code);
+        file->ctim = time(NULL);
     }
 
     return rv;
 }
 int wfs_getxattr(const char *path, const char *name, char *value, size_t size)
 {
-    (void)path;
-    (void)name;
-    (void)value;
-    (void)size;
-    return -ENOSYS;
+    // (void)path;
+    // (void)name;
+    // (void)value;
+    // (void)size;
+    // return -ENOSYS;
+
+    struct wfs_inode* file;
+    char* copy = strdup(path);
+    int rv = get_inode_from_path(copy, &file);
+
+    if(rv == 0)
+    {
+        wfs_color_t color_code = file->color;
+        const wfs_color_info *info = wfs_color_from_code(color_code);
+        printf("Name of color:%s \n", info->name);
+        size_t needed = strlen(info->name);
+        if(size == 0)
+        {
+            return needed;
+        }
+        if(size < needed)
+        {
+            return -ERANGE;
+        }
+        strcpy(value, info->name);
+
+        return needed;
+
+        printf("Value:%s \n", value);
+    }
+
+    return rv;
 }
 int wfs_removexattr(const char *path, const char *name)
 {
-    (void)path;
-    (void)name;
-    return -ENOSYS;
+    // (void)path;
+    // (void)name;
+    // return -ENOSYS;
+
+    struct wfs_inode* file;
+    char* copy = strdup(path);
+    int rv = get_inode_from_path(copy, &file);
+
+    if(rv == 0)
+    {
+        file->color = WFS_COLOR_NONE;
+        file->ctim = time(NULL);
+    }
+
+    return rv;
+
 }
 
 static struct fuse_operations wfs_ops = {
