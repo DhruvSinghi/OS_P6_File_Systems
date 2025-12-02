@@ -59,14 +59,14 @@ struct wfs_inode {
     off_t   size;     /* Total size, in bytes */
     int     nlinks;   /* Number of links */
 
-    //color
-    wfs_color_t color;
-
     //Time fields
-    time_t atim;
-    time_t mtim;
-    time_t ctim;
-    
+    off_t atim;
+    off_t mtim;
+    off_t ctim;
+
+    //color
+    uint8_t color;
+
     off_t blocks[N_BLOCKS];
 };
 
@@ -88,3 +88,4 @@ off_t allocate_data_block(void);
 struct wfs_inode* allocate_inode(void);
 void fillin_inode(struct wfs_inode* inode, mode_t mode);
 void create_root_dir(void);
+int check_bitmap(off_t block_offset, uint32_t* bitmap);

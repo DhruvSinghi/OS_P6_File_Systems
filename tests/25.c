@@ -19,7 +19,7 @@ int main() {
     int ret;
     CHECK(open_file_read(paths[i]));
     int fd = ret;
-
+     
     const char* content = "content";
     CHECK(read_file_check(fd, content, strlen(content), paths[i], 0));
     
